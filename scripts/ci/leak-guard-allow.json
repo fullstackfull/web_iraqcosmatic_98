@@ -49,6 +49,16 @@
             "reason": "The number a test sends to a courier that is played by the test, quoted in the note about that test. It was made up for it."
         },
         {
+            "rule": "binary-not-scanned",
+            "path": "public/assets/product_bulk_format.xlsx",
+            "reason": "The sheet a seller fills in to add many products, opened and read: the names of its columns and two made-up products, a serum and a cream. Nothing of any shop or person."
+        },
+        {
+            "rule": "binary-not-scanned",
+            "path": "public/assets/product_bulk_format_without_data.xlsx",
+            "reason": "The sheet a seller fills in to add many products, opened and read: the names of its columns and no row. Nothing of any shop or person."
+        },
+        {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
             "line": 1703,

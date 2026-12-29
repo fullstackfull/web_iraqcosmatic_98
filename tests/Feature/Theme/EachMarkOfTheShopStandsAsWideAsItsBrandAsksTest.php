@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Services\Documents\Paper;
 use App\Services\SellerCenter\ShippingLabels;
 use App\Services\Theme\AuraIdentity;
+use App\Services\Theme\UploadedLogos;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -101,7 +102,7 @@ final class EachMarkOfTheShopStandsAsWideAsItsBrandAsksTest extends TestCase
 
         $letter = Blade::render('<x-letter.frame>words</x-letter.frame>');
 
-        $this->assertSame(1, preg_match('~<img id="view-mail-logo" src="([^"]*)" height="(\d+)"[^>]*height:\2px;max-width:(\d+)px~', $letter, $logo), $letter);
+        $this->assertSame(1, preg_match('~<img id="view-mail-logo" src="([^"]*)" height="(\d+)"[^>]*height:auto;max-width:(\d+)px;max-height:\2px~', $letter, $logo), $letter);
         $this->assertSame($uploaded !== null, str_ends_with($logo[1], 'company/a-logo.png'));
         [$wide, $tall] = $uploaded ?? getimagesize(public_path('assets/aura/mail/logo-on-light.png'));
         $drawn = $logo[2] * $wide / $tall;
@@ -141,7 +142,7 @@ final class EachMarkOfTheShopStandsAsWideAsItsBrandAsksTest extends TestCase
     {
         $receipt = view('partials.till._receipt', ['order' => $this->anOrder(), 'isOnlyRead' => true])->render();
 
-        $this->assertSame(1, preg_match('~<img src="[^"]*/aura/brand/aura-logo-on-light\.svg"[^>]*style="--k-logo: (\d+)px"~', $receipt, $logo), $receipt);
+        $this->assertSame(1, preg_match('~<img src="[^"]*/aura/(?:brand/aura-logo-on-light\.svg|mail/logo-on-light\.png)"[^>]*style="--k-logo: (\d+)px"~', $receipt, $logo), $receipt);
         $this->assertMatchesRegularExpression('~\.k-receipt\.k-receipt header img\{[^}]*height:var\(--k-logo~', (string) file_get_contents(public_path('assets/aura-panels/css/areas/till.css')));
         $this->assertGreaterThanOrEqual(AuraIdentity::LOGO_IN_PRINT_AT_LEAST, $logo[1] * AuraIdentity::LOGO_SHAPE * self::MILLIMETRES_OF_A_PIXEL);
     }
@@ -151,7 +152,10 @@ final class EachMarkOfTheShopStandsAsWideAsItsBrandAsksTest extends TestCase
         ob_start();
         imagepng(imagecreatetruecolor($width, $height));
         Storage::disk('public')->put('company/a-logo.png', (string) ob_get_clean());
-        DB::table('business_settings')->insert(['type' => 'company_web_logo', 'value' => json_encode(['image_name' => 'a-logo.png', 'storage' => 'public'])]);
+        DB::table('business_settings')->insert([
+            ['type' => 'company_web_logo', 'value' => json_encode(['image_name' => 'a-logo.png', 'storage' => 'public'])],
+            ['type' => UploadedLogos::SETTING, 'value' => '1'],
+        ]);
         clearWebConfigCacheKeys();
     }
 
