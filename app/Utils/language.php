@@ -1,5 +1,8 @@
 <?php
 
+use App\Services\Commerce\RuleWords;
+use App\Services\Localization\NamesAnInstallationGives;
+use App\Services\Localization\NamesOfTheMonths;
 use App\Utils\RequestArea;
 use Carbon\CarbonInterval;
 use Illuminate\Support\Carbon;
@@ -107,6 +110,16 @@ if (!function_exists('translateIfKnown')) {
         $isKnown = array_key_exists($key, messagesOfLanguageFile(path: "$folder/messages.php")) || array_key_exists($key, messagesOfLanguageFile(path: "$folder/new-messages.php"));
 
         return $isKnown ? (string) translate($key) : (string) $text;
+    }
+}
+
+if (!function_exists('nameForItsReaders')) {
+    /** A name out of a row of the shop, for whoever reads the page: one an installation gave in English is said in their language, and one somebody wrote stays as it is. */
+    function nameForItsReaders(?string $name): string
+    {
+        $said = getDefaultLanguage() === 'en' ? null : NamesAnInstallationGives::inTheLanguageOfThePage(name: (string) $name);
+
+        return $said ?? (string) $name;
     }
 }
 
@@ -559,7 +572,7 @@ if (!function_exists('dateForItsReaders')) {
         }
 
         $locale = getLanguageCode(country_code: getDefaultLanguage());
-        $written = Carbon::parse($date)->locale($locale)->translatedFormat($format);
+        $written = NamesOfTheMonths::in(Carbon::parse($date)->locale($locale)->translatedFormat($format));
 
         return $locale === 'ar' ? str_replace(',', '،', $written) : $written;
     }
@@ -585,11 +598,29 @@ if (!function_exists('sideBySide')) {
     }
 }
 
+if (!function_exists('beforeOneNamedInASentence')) {
+    /** What parts the things a sentence names, "one, two and three", as it stands before the one at $place of $all. Arabic writes its "and" onto the word that follows. */
+    function beforeOneNamedInASentence(int $place, int $all): string
+    {
+        return match (true) {
+            $place === 0 => '',
+            $place === $all - 1 => ' ' . RuleWords::andThen(),
+            default => Session::get('direction') === 'rtl' ? '، ' : ', ',
+        };
+    }
+}
+
 if (!function_exists('asked')) {
     /** A question with exactly one mark at its end, in the script the page is read in, whether its text already has one, two or none. */
     function asked(?string $question): string
     {
-        return preg_replace('/[\s?؟.!:]+$/u', '', (string) $question) . (Session::get('direction') === 'rtl' ? '؟' : '?');
+        $mark = match (true) {
+            Session::get('direction') === 'rtl' => '؟',
+            Session::get('local') === 'fr' => "\u{00A0}?",
+            default => '?',
+        };
+
+        return preg_replace('/[\s?؟.!:]+$/u', '', (string) $question) . $mark;
     }
 }
 
