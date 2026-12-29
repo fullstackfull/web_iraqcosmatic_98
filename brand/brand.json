@@ -1,0 +1,200 @@
+{
+    "what_this_is": "The brand of this shop, written once. The website, the two panels, the letters and the papers are drawn from it by scripts/brand/apply.php; the two apps by the same tool in their own repositories. Change it here and run the tool.",
+    "key": "iraq",
+    "name": {
+        "ar": "آي آر كيو كوزمتكس",
+        "en": "IRQ Cosmetics",
+        "short": "IRQ"
+    },
+    "domain": "irqcosmetics.com",
+    "colours": {
+        "sand": "#F6E9DC",
+        "travertine": "#E4B794",
+        "ink": "#4B2614",
+        "copper": "#A9613A",
+        "brick": "#7E4222",
+        "sun": "#FFC861",
+        "logo": "#B97A56"
+    },
+    "fonts": {
+        "ar": {
+            "name": "Kufam",
+            "in_arabic": "كوفام",
+            "id": "kufam",
+            "file": "kufam",
+            "static": "Kufam",
+            "stand_in": "105%",
+            "measure": {
+                "size-adjust": "90%",
+                "ascent-override": "81.7%",
+                "descent-override": "29.4%",
+                "line-gap-override": "22.2%"
+            }
+        },
+        "en": {
+            "name": "Montserrat",
+            "in_arabic": "مونتسيرات",
+            "id": "montserrat",
+            "file": "montserrat",
+            "stand_in": "109%"
+        }
+    },
+    "logos": {
+        "on_light": {
+            "file": "logo/on-light.svg",
+            "picture": "logo/on-light.png",
+            "width": 240,
+            "height": 157.07
+        },
+        "on_dark": {
+            "file": "logo/on-dark.svg",
+            "picture": "logo/on-dark.png",
+            "width": 240,
+            "height": 157.07
+        },
+        "sign_on_light": {
+            "file": "logo/sign-on-light.svg",
+            "width": 240,
+            "height": 150.7
+        },
+        "sign_on_dark": {
+            "file": "logo/sign-on-dark.svg",
+            "width": 240,
+            "height": 150.7
+        }
+    },
+    "header": {
+        "use": "logo",
+        "height": 79
+    },
+    "least": {
+        "logo": 120,
+        "sign": null
+    },
+    "launch": {
+        "ground": "#F6E9DC"
+    },
+    "roles": {
+        "light": {
+            "primary": "#4B2614",
+            "on_primary": "#FBF3E8",
+            "accent": "#D99B70",
+            "on_accent": "#33180B",
+            "background": "#FBF3E8",
+            "surface": "#FFFBF6",
+            "surface_alt": "#F6E9DC",
+            "text": "#33180B",
+            "muted_text": "#70503F",
+            "border": "#EAD7C5",
+            "highlight": "#FFC861",
+            "success": "#1C6B45",
+            "warning": "#8A5200",
+            "error": "#A8283A",
+            "glass_tint": "#FFFBF6"
+        },
+        "dark": {
+            "primary": "#F6E9DC",
+            "on_primary": "#4B2614",
+            "accent": "#D99B70",
+            "on_accent": "#33180B",
+            "background": "#1D0E07",
+            "surface": "#2E180D",
+            "surface_alt": "#452616",
+            "text": "#FBF3E8",
+            "muted_text": "#D6BBA8",
+            "border": "#5B3826",
+            "highlight": "#FFC861",
+            "success": "#8FD0A8",
+            "warning": "#F0C070",
+            "error": "#FFB3BC",
+            "glass_tint": "#33180B"
+        }
+    },
+    "charts": {
+        "day": [
+            "#A9613A",
+            "#048873",
+            "#BE8420",
+            "#B73C5C",
+            "#7364B8",
+            "#6C751A"
+        ],
+        "night": [
+            "#CB7B4E",
+            "#25A3B5",
+            "#B79C23",
+            "#E55275",
+            "#9B87DE",
+            "#6C9A4F"
+        ]
+    },
+    "families": {
+        "leaf": {
+            "row": [
+                "#1D0E07",
+                "#4B2614",
+                "#7E4222",
+                "#A9613A",
+                "#E4B794",
+                "#F6E9DC",
+                "#FFFBF6"
+            ],
+            "strength": 0.88
+        },
+        "sand": {
+            "row": [
+                "#33180B",
+                "#7E4222",
+                "#A9613A",
+                "#D99B70",
+                "#E4B794",
+                "#F6E9DC"
+            ]
+        },
+        "paper": {
+            "row": [
+                "#C9A48A",
+                "#EAD7C5",
+                "#F6E9DC",
+                "#FBF3E8",
+                "#FFFBF6"
+            ]
+        },
+        "bloom": {
+            "row": [
+                "#3D2503",
+                "#8A5200",
+                "#D08A2E",
+                "#FFC861",
+                "#FFE9BF"
+            ]
+        },
+        "mark": {
+            "row": [
+                "#0C2B1B",
+                "#1C6B45",
+                "#2E8F5F",
+                "#7CC79B",
+                "#DDEFE3"
+            ]
+        },
+        "warn": {
+            "row": [
+                "#2E1C05",
+                "#764506",
+                "#A8702F",
+                "#E0A63F",
+                "#F7E6CB"
+            ]
+        },
+        "loss": {
+            "row": [
+                "#3E0F1C",
+                "#8E1F3C",
+                "#B8405E",
+                "#EE9AAB",
+                "#F7E0E4"
+            ]
+        }
+    }
+}
