@@ -3,83 +3,59 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\Fulfillment\Support\RefusalInWords;
 use App\Services\ManualWhatsAppMessageService;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use RuntimeException;
 
 class ManualMessageController extends Controller
 {
     public function index(): View
     {
-        return view('admin-views.integrations.manual-message');
+        return view('admin-views.integrations.manual-message', ['whyNot' => $this->whyNobodyCanBeAskedFor()]);
     }
 
-    public function check(
-        Request $request,
-        ManualWhatsAppMessageService $service
-    ): RedirectResponse {
-        $validated = $request->validate([
-            'phone' => [
-                'required',
-                'string',
-                'max:30',
-            ],
-        ]);
+    /** Null while the one chat account of the platform is there. Only what is kept here is read. */
+    private function whyNobodyCanBeAskedFor(): ?string
+    {
+        try {
+            app(ManualWhatsAppMessageService::class);
 
-        /*
-         * DEBUG مؤقتًا
-         */
-        $result = $service->debugEligibilitySuccess(
-            phone: $validated['phone']
-        );
+            return null;
+        } catch (DecryptException) {
+            return translate('refusal_whatsapp_account_incomplete');
+        } catch (RuntimeException $refusal) {
+            return RefusalInWords::toSay(refusal: $refusal, otherwise: translate('the_number_could_not_be_checked_look_at_the_settings_of_the_chat_integration'));
+        }
+    }
 
-        /*
-         * لاحقًا بدل السطر فوق فقط:
-         *
-         * $result = $service->checkEligibility(
-         *     $validated['phone']
-         * );
-         */
+    public function check(Request $request): RedirectResponse
+    {
+        $validated = $request->validate(['phone' => ['required', 'string', 'max:30']]);
 
-        return redirect()
-            ->route('admin.integrations.manual-message.index')
-            ->withInput()
-            ->with('eligibility', $result);
+        try {
+            $eligibility = app(ManualWhatsAppMessageService::class)->checkEligibility(phone: $validated['phone']);
+        } catch (RuntimeException $exception) {
+            $said = RefusalInWords::toSay(refusal: $exception, otherwise: translate('the_number_could_not_be_checked_look_at_the_settings_of_the_chat_integration'));
+
+            return redirect()->route('admin.integrations.manual-message.index')->withInput()->with('error', $said);
+        }
+
+        return redirect()->route('admin.integrations.manual-message.index')->withInput()->with('eligibility', $eligibility);
     }
 
     public function send(Request $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'phone' => [
-                'required',
-                'string',
-                'max:30',
-            ],
-
-            'conversation_id' => [
-                'required',
-                'integer',
-            ],
-
-            'message' => [
-                'required',
-                'string',
-                'max:4000',
-            ],
+        $request->validate([
+            'phone' => ['required', 'string', 'max:30'],
+            'conversation_id' => ['required', 'integer'],
+            'message' => ['required', 'string', 'max:4000'],
         ]);
 
-        /*
-         * DEBUG:
-         * لا نرسل إلى WhatsApp الحقيقي الآن.
-         */
-        return redirect()
-            ->route('admin.integrations.manual-message.index')
-            ->with(
-                'success',
-                'DEBUG: Message accepted successfully for '
-                . $validated['phone']
-                . '.'
-            );
+        return redirect()->route('admin.integrations.manual-message.index')->withInput()
+            ->with('error', translate('nothing_was_sent_because_sending_from_this_screen_is_not_available_yet'));
     }
 }

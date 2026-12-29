@@ -3,13 +3,24 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\ScopeGatewaySettingsToStaffCountries;
 use App\Models\ZenderSetting;
+use App\Services\Security\LoggableMessagingPayload;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rule;
 
 class ZenderSettingController extends Controller
 {
+    public function __construct()
+    {
+        // D2-08: one configuration for the whole installation, so an employee the country scopes restrict is answered like for a page that does
+        // not exist (StaffGatewayRoutes). Inert while `gcc.staff.gateway_settings.scoped` is off.
+        $this->middleware(ScopeGatewaySettingsToStaffCountries::class);
+    }
+
  public function show()
 {
     $settings = ZenderSetting::first();
@@ -27,9 +38,31 @@ class ZenderSettingController extends Controller
 
     return view(
         'admin-views.integrations.otpsettings',
-        compact('settings')
+        compact('settings') + ['missing' => $this->whatIsMissing(settings: $settings)]
     );
 }
+
+    /** The first thing without which no code can leave, or null when all of it is there. */
+    private function whatIsMissing(ZenderSetting $settings): ?string
+    {
+        return match (true) {
+            empty($settings->secret) => translate('zender_api_secret_is_missing'),
+            empty($settings->base_url) => translate('zender_base_url_is_missing'),
+            $settings->type === 'whatsapp' => empty($settings->account) ? translate('whatsapp_account_is_missing') : null,
+            empty($settings->mode) => translate('sms_mode_is_missing'),
+            $settings->mode === 'devices' => empty($settings->device) ? translate('device_id_is_missing') : null,
+            $settings->mode === 'credits' => empty($settings->gateway) ? translate('gateway_id_is_missing') : null,
+            default => null,
+        };
+    }
+
+    public function toggleStatus(Request $request): RedirectResponse
+    {
+        $settings = ZenderSetting::first();
+        $settings?->forceFill(['enabled' => $request->boolean('enabled')])->save();
+
+        return back()->with('success', $settings ? translate('settings_saved_successfully') : translate('zender_settings_not_found'));
+    }
 
     public function update(Request $request)
     {
@@ -159,7 +192,7 @@ class ZenderSettingController extends Controller
             ->route('admin.zender.settings')
             ->with(
                 'success',
-                'Zender settings saved successfully.'
+                translate('settings_saved_successfully')
             );
     }
 
@@ -174,21 +207,21 @@ public function test(Request $request)
     if (!$settings) {
         return response()->json([
             'success' => false,
-            'message' => 'Zender settings not found.',
+            'message' => translate('zender_settings_not_found'),
         ], 404);
     }
 
     if (empty($settings->secret)) {
         return response()->json([
             'success' => false,
-            'message' => 'Zender API secret is missing.',
+            'message' => translate('zender_api_secret_is_missing'),
         ], 422);
     }
 
     if (empty($settings->base_url)) {
         return response()->json([
             'success' => false,
-            'message' => 'Zender Base URL is missing.',
+            'message' => translate('zender_base_url_is_missing'),
         ], 422);
     }
 
@@ -202,7 +235,7 @@ public function test(Request $request)
         if (empty($settings->mode)) {
             return response()->json([
                 'success' => false,
-                'message' => 'SMS mode is missing.',
+                'message' => translate('sms_mode_is_missing'),
             ], 422);
         }
 
@@ -236,7 +269,7 @@ public function test(Request $request)
             if (empty($settings->device)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Device ID is missing.',
+                    'message' => translate('device_id_is_missing'),
                 ], 422);
             }
 
@@ -257,7 +290,7 @@ public function test(Request $request)
             if (empty($settings->gateway)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Gateway ID is missing.',
+                    'message' => translate('gateway_id_is_missing'),
                 ], 422);
             }
 
@@ -269,8 +302,7 @@ public function test(Request $request)
         | Debug - SMS
         |--------------------------------------------------------------------------
         */
-        $debugPayload = $payload;
-        $debugPayload['secret'] = '***HIDDEN***';
+        $debugPayload = LoggableMessagingPayload::of(payload: $payload);
 
         \Log::info('========== ZENDER SMS TEST ==========');
 
@@ -297,7 +329,12 @@ public function test(Request $request)
 
             \Log::info('Zender SMS Response', [
                 'http_status' => $response->status(),
-                'body' => $responseData ?? $response->body(),
+                'body' => LoggableMessagingPayload::ofResponse(
+                    body: $responseData ?? $response->body(),
+                    message: $message,
+                    code: (string) $testOtp,
+                    destination: (string) $request->phone,
+                ),
             ]);
 
             \Log::info('=====================================');
@@ -305,28 +342,26 @@ public function test(Request $request)
             if ($response->successful()) {
                 return response()->json([
                     'success' => true,
-                    'message' => 'Test SMS submitted successfully.',
+                    'message' => translate('test_sms_was_handed_over'),
                     'data' => $responseData,
                 ]);
             }
 
             return response()->json([
                 'success' => false,
-                'message' => 'Zender rejected the SMS request.',
+                'message' => translate('zender_refused_the_text_message'),
                 'status' => $response->status(),
                 'data' => $responseData ?: $response->body(),
             ], $response->status());
 
         } catch (\Throwable $e) {
 
-            \Log::error('Zender SMS Exception', [
-                'message' => $e->getMessage(),
-            ]);
+            report($e);
 
             return response()->json([
                 'success' => false,
-                'message' => 'Could not send test SMS.',
-                'error' => $e->getMessage(),
+                'message' => translate('the_test_text_message_could_not_be_sent'),
+                'error' => translate($e instanceof ConnectionException ? 'connection_status_failed' : 'something_went_wrong'),
             ], 500);
         }
     }
@@ -342,7 +377,7 @@ public function test(Request $request)
     if (empty($settings->account)) {
         return response()->json([
             'success' => false,
-            'message' => 'WhatsApp account is missing.',
+            'message' => translate('whatsapp_account_is_missing'),
         ], 422);
     }
 
@@ -365,8 +400,7 @@ public function test(Request $request)
         'priority' => (int) ($settings->priority ?? 2),
     ];
 
-    $debugPayload = $payload;
-    $debugPayload['secret'] = '***HIDDEN***';
+    $debugPayload = LoggableMessagingPayload::of(payload: $payload);
 
     \Log::info('========== ZENDER WHATSAPP TEST ==========');
 
@@ -398,7 +432,12 @@ public function test(Request $request)
 
         \Log::info('Zender WhatsApp Response', [
             'http_status' => $response->status(),
-            'body' => $responseData ?? $response->body(),
+            'body' => LoggableMessagingPayload::ofResponse(
+                body: $responseData ?? $response->body(),
+                message: $message,
+                code: (string) $testOtp,
+                destination: (string) $request->phone,
+            ),
         ]);
 
         \Log::info('==========================================');
@@ -406,28 +445,26 @@ public function test(Request $request)
         if ($response->successful()) {
             return response()->json([
                 'success' => true,
-                'message' => 'Test WhatsApp message submitted successfully.',
+                'message' => translate('test_whatsapp_message_was_handed_over'),
                 'data' => $responseData,
             ]);
         }
 
         return response()->json([
             'success' => false,
-            'message' => 'Zender rejected the WhatsApp request.',
+            'message' => translate('zender_refused_the_whatsapp_message'),
             'status' => $response->status(),
             'data' => $responseData ?: $response->body(),
         ], $response->status());
 
     } catch (\Throwable $e) {
 
-        \Log::error('Zender WhatsApp Exception', [
-            'message' => $e->getMessage(),
-        ]);
+        report($e);
 
         return response()->json([
             'success' => false,
-            'message' => 'Could not send test WhatsApp message.',
-            'error' => $e->getMessage(),
+            'message' => translate('the_test_whatsapp_message_could_not_be_sent'),
+            'error' => translate($e instanceof ConnectionException ? 'connection_status_failed' : 'something_went_wrong'),
         ], 500);
     }
 }
@@ -435,7 +472,7 @@ public function test(Request $request)
 
     return response()->json([
         'success' => false,
-        'message' => 'Invalid Zender sending type.',
+        'message' => translate('choose_how_zender_sends'),
     ], 422);
 }
 

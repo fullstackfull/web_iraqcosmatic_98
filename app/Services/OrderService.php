@@ -3,17 +3,22 @@
 namespace App\Services;
 
 use App\Models\User;
-use App\Models\ShippingAddress;
+use App\Services\Address\OrderAddressService;
 use Modules\TaxModule\app\Traits\VatTaxManagement;
 
 class OrderService
 {
     use VatTaxManagement;
 
-    public function __construct()
+    public function __construct(private readonly OrderAddressService $orderAddresses)
     {
     }
 
+    /**
+     * @param bool $figuresAreStored whether `$amount` and `$paidAmount` are in the unit `orders` keeps already, and so are written as they stand
+     * @param string|null $market the one market the goods belong to, whose money `$amount` and `$paidAmount` are in where they are not. It is put in
+     *        force for their conversion alone: the tax the order names is the one its lines were charged, and that is the caller's to have settled
+     */
     public function getPOSOrderData(
         int|string $orderId,
         array $cart,
@@ -23,9 +28,14 @@ class OrderService
         string $paymentType,
         string $addedBy,
         int $userId,
-        string $fulfillment = 'instant'
+        string $fulfillment = 'instant',
+        bool $figuresAreStored = false,
+        ?string $market = null
     ): array {
         $taxConfig = self::getTaxSystemType();
+        $asStored = static fn (float $figure): float => $figuresAreStored
+            ? $figure
+            : (float) withinTheMarketOf(market: $market, callback: static fn (): float|int => currencyConverter(amount: $figure));
 
         // Delivery POS orders follow the normal delivery lifecycle.
         $isDelivery = $fulfillment === 'delivery';
@@ -51,25 +61,20 @@ class OrderService
             /*
              * First try to use the customer's latest saved shipping address.
              */
-            $shippingAddress = ShippingAddress::where(
-                'customer_id',
-                $customer->id
-            )
-                ->orderByDesc('id')
-                ->first();
+            $shippingAddress = $this->orderAddresses->latestSavedAddress(customerId: $customer->id);
 
             if ($shippingAddress) {
 
                 /*
                  * Customer has a saved shipping address.
                  */
-                $shippingAddressData = $shippingAddress->toArray();
+                $shippingAddressData = $this->orderAddresses->snapshot(address: $shippingAddress);
 
                 /*
                  * POS billing address uses the same address by default.
                  */
                 $billingAddress = $shippingAddress->id;
-                $billingAddressData = $shippingAddress->toArray();
+                $billingAddressData = $shippingAddressData;
 
             } else {
 
@@ -169,7 +174,7 @@ class OrderService
              * Verification
              */
             'verification_code' => $isDelivery
-                ? rand(100000, 999999)
+                ? random_int(100000, 999999)
                 : '0',
 
             'checked' => 1,
@@ -202,17 +207,11 @@ class OrderService
             /*
              * Amount
              */
-            'order_amount' => currencyConverter(
-                amount: $amount
-            ),
+            'order_amount' => $asStored($amount),
 
-            'init_order_amount' => currencyConverter(
-                amount: $amount
-            ),
+            'init_order_amount' => $asStored($amount),
 
-            'paid_amount' => currencyConverter(
-                amount: $paidAmount
-            ),
+            'paid_amount' => $asStored($paidAmount),
 
             'created_at' => now(),
             'updated_at' => now(),
