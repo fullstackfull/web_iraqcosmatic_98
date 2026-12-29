@@ -69,7 +69,8 @@
     },
     "least": {
         "logo": 120,
-        "sign": null
+        "sign": null,
+        "logo_in_print_mm": 25
     },
     "launch": {
         "ground": "#F6E9DC"

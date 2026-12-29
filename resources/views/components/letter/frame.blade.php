@@ -2,6 +2,8 @@
 @use('App\Services\Notification\LetterBrand')
 @use('App\Services\Notification\LetterLook')
 @props(['logo' => null])
+@php($logo ??= LetterBrand::logo())
+@php($logoHeight = LetterBrand::heightOf(logo: $logo))
 <table {{ LetterLook::table(part: 'page', also: 'lk-mail') }} bgcolor="#f6e9da" dir="{{ LetterLook::direction() }}">
     <tr>
         <td align="center" {{ LetterLook::of(part: 'around') }}>
@@ -12,7 +14,7 @@
                         <table role="presentation" align="center" border="0" cellpadding="0" cellspacing="0">
                             <tr>
                                 <td align="center" bgcolor="#faf2e7" {{ LetterLook::of(part: 'mark') }}>
-                                    <img id="view-mail-logo" src="{{ $logo ?? LetterBrand::logo() }}" height="{{ LetterBrand::LOGO_HEIGHT }}" alt="{{ getWebConfig(name: 'company_name') }}" style="display:block;width:auto;height:auto;max-width:220px;max-height:{{ LetterBrand::LOGO_HEIGHT }}px;border:0;">
+                                    <img id="view-mail-logo" src="{{ $logo }}" height="{{ $logoHeight }}" alt="{{ getWebConfig(name: 'company_name') }}" style="display:block;width:auto;height:auto;max-width:{{ LetterBrand::LOGO_AT_MOST }}px;max-height:{{ $logoHeight }}px;border:0;">
                                 </td>
                             </tr>
                         </table>
