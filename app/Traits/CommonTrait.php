@@ -8,6 +8,7 @@ use App\Models\DeliverymanWallet;
 use App\Models\DeliveryZipCode;
 use App\Models\OrderExpectedDeliveryHistory;
 use App\Models\OrderStatusHistory;
+use App\Services\Address\AddressCountry;
 use App\Services\DeliveryManWithdrawService;
 use App\Traits\PreciseNumber;
 
@@ -90,40 +91,20 @@ trait CommonTrait
         return $data;
     }
 
+    /**
+     * May an order go to the country this address names? An address names it in several ways: the list of the website writes it in English, and the telephone picker of the
+     * apps in the country's own language.
+     */
     public function delivery_country_exist_check($input_country): bool
     {
         if (!is_string($input_country)) {
             return false;
         }
 
-        $input = trim($input_country);
+        $allowed = DeliveryCountryCode::pluck('country_code')->map(static fn (?string $code): string => strtoupper(trim((string) $code)));
 
-        if ($input === '') {
-            return false;
-        }
-
-        $allowedCodes = DeliveryCountryCode::pluck('country_code')
-            ->map(fn ($code) => strtoupper(trim($code)))
-            ->toArray();
-
-        foreach (COUNTRIES as $country) {
-            $code = strtoupper(trim($country['code'] ?? ''));
-            $name = trim($country['name'] ?? '');
-
-            if (!in_array($code, $allowedCodes, true)) {
-                continue;
-            }
-
-            if (
-                strcasecmp($input, $code) === 0 ||
-                strcasecmp($input, $name) === 0 ||
-                ($code === 'IQ' && $input === 'العراق')
-            ) {
-                return true;
-            }
-        }
-
-        return false;
+        return $allowed->containsStrict(AddressCountry::anyCountryIsoCode(country: $input_country))
+            || $allowed->containsStrict(array_search($input_country, array_column(COUNTRIES, 'name', 'code'), true));
     }
 
     public function delivery_zipcode_exist_check($input_zip): bool
