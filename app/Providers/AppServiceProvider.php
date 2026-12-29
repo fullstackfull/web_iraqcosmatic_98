@@ -415,8 +415,8 @@ class AppServiceProvider extends ServiceProvider
                     });
                     Schema::defaultStringLength(191);
                 }
-            } catch (Exception $exception) {
-
+            } catch (\Throwable $exception) {
+                \Log::error('AppServiceProvider boot: ' . $exception->getMessage() . ' @ ' . $exception->getFile() . ':' . $exception->getLine());
             }
 
             try {
