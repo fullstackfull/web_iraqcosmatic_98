@@ -1,4 +1,4 @@
-@php($cell = 'background-color:#053522;color:#F7F4EA;font-size:9.5px;padding:9px 12px;text-align:center;')
+@php($cell = 'background-color:#4B2513;color:#FAF2E7;font-size:9.5px;padding:9px 12px;text-align:center;')
 <table width="100%" style="border-collapse:collapse;">
     <tr>
         <td width="24%" style="{{ $cell }}">&copy; {{ date('Y') }} {{ getWebConfig(name: 'company_name') }}</td>

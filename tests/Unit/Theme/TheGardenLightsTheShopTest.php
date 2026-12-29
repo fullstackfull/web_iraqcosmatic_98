@@ -63,10 +63,10 @@ class TheGardenLightsTheShopTest extends TestCase
     public function test_only_a_colour_nobody_chose_is_the_gardens(): void
     {
         $usual = $this->garden(own: [])->worn();
-        $this->assertSame(['#E5EDE3', '#FBFDF9', '#053522'], [$usual['background'], $usual['surface'], $usual['primary']]);
+        $this->assertSame(['#F7EADD', '#FEFCF6', '#4B2614'], [$usual['background'], $usual['surface'], $usual['primary']]);
 
         $chosen = $this->garden(own: ['light' => ['background' => '#FFEEDD']])->worn();
-        $this->assertSame(['#FFEEDD', '#FBFDF9'], [$chosen['background'], $chosen['surface']]);
+        $this->assertSame(['#FFEEDD', '#FEFCF6'], [$chosen['background'], $chosen['surface']]);
         $this->assertSame(array_keys(ExperienceContract::defaults()['light']), array_values(array_intersect(array_keys(ExperienceContract::defaults()['light']), array_keys($chosen))));
     }
 
@@ -103,11 +103,11 @@ class TheGardenLightsTheShopTest extends TestCase
         foreach ([['preset' => $preset], ['light' => ['primary' => '#D9B8FF', 'accent' => '#4A1A2C']]] as $own) {
             $evening = $this->garden(own: $own)->evening();
             foreach (['evening-lit', 'evening-soft', 'evening', 'evening-ink', 'evening-deep'] as $ground) {
-                $this->assertGreaterThanOrEqual(ExperienceContrast::TEXT, $contrast->ratio('#FFFDF7', $evening[$ground]), "ivory on {$ground}");
+                $this->assertGreaterThanOrEqual(ExperienceContrast::TEXT, $contrast->ratio('#FFFBF6', $evening[$ground]), "ivory on {$ground}");
                 $this->assertGreaterThanOrEqual(ExperienceContrast::TEXT, $contrast->ratio($evening['evening-sand'], $evening[$ground]), "sand on {$ground}");
             }
         }
-        $this->assertSame('#0A3527', $this->garden(own: [])->evening()['evening'], 'the shop as it comes keeps its green');
+        $this->assertSame('#4C2514', $this->garden(own: [])->evening()['evening'], 'the shop as it comes keeps its green');
     }
 
     /** The depth of the shadows is a setting of the look: none at nought, the garden's own as it comes, and deeper above it. */
@@ -119,17 +119,17 @@ class TheGardenLightsTheShopTest extends TestCase
             $shades[] = $shade[1];
         }
 
-        $this->assertSame(['rgba(18,70,48,0)', 'rgba(18,70,48,.42)', 'rgba(18,70,48,1)'], $shades);
+        $this->assertSame(['rgba(90,52,34,0)', 'rgba(90,52,34,.42)', 'rgba(90,52,34,1)'], $shades);
     }
 
     /** What an offer is marked with is a colour of the look; as long as nobody chooses it, it is the light of the shop. */
     public function test_an_offer_is_marked_in_the_colour_the_look_gives_the_offers(): void
     {
         $asItComes = ExperienceStyles::css((new ExperienceResolver())->resolve(own: []));
-        $chosen = ExperienceStyles::css((new ExperienceResolver())->resolve(own: ['light' => ['highlight' => '#A32638']]));
+        $chosen = ExperienceStyles::css((new ExperienceResolver())->resolve(own: ['light' => ['highlight' => '#A71D3E']]));
 
         $this->assertStringContainsString('--lk-offer:var(--lk-lamp)', $asItComes);
-        $this->assertStringContainsString('--lk-offer:#A32638', $chosen);
+        $this->assertStringContainsString('--lk-offer:#A71D3E', $chosen);
         $this->assertMatchesRegularExpression('/--lk-offer-ink:#(FFFFFF|FFFDF7|F[0-9A-F]{5})/i', $chosen);
     }
 
