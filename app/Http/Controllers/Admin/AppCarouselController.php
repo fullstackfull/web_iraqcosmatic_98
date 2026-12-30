@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AppCarouselSetting;
+use App\Utils\StoredFileExtension;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -54,6 +55,7 @@ class AppCarouselController extends Controller
                 'image',
                 'mimes:jpg,jpeg,png,webp',
                 'max:5120',
+                'dimensions:max_width=4096,max_height=4096',
             ],
         ]);
 
@@ -121,7 +123,7 @@ class AppCarouselController extends Controller
                         ->route('admin.app-carousel.index')
                         ->with(
                             'error',
-                            'Unable to create carousel upload directory.'
+                            translate('the_folder_of_the_carousel_images_could_not_be_made')
                         );
                 }
             }
@@ -133,8 +135,9 @@ class AppCarouselController extends Controller
                     continue;
                 }
 
-                $extension = strtolower(
-                    $image->getClientOriginalExtension()
+                $extension = StoredFileExtension::of(
+                    clientExtension: '',
+                    file: $image
                 );
 
                 $fileName =
@@ -183,7 +186,7 @@ class AppCarouselController extends Controller
             ->route('admin.app-carousel.index')
             ->with(
                 'success',
-                'App carousel settings updated successfully.'
+                translate('app_carousel_settings_updated_successfully')
             );
     }
 
@@ -209,7 +212,7 @@ class AppCarouselController extends Controller
                 ->route('admin.app-carousel.index')
                 ->with(
                     'error',
-                    'Carousel settings not found.'
+                    translate('carousel_settings_not_found')
                 );
         }
 
@@ -307,7 +310,7 @@ class AppCarouselController extends Controller
             ->route('admin.app-carousel.index')
             ->with(
                 'success',
-                'Carousel image deleted successfully.'
+                translate('carousel_image_deleted_successfully')
             );
     }
 }

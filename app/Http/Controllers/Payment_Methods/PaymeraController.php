@@ -3,6 +3,12 @@
 namespace App\Http\Controllers\Payment_Methods;
 
 use App\Models\PaymentRequest;
+use App\Services\Localization\LanguageOfAFolder;
+use App\Services\Monitoring\Support\Redactor;
+use App\Services\Payments\CurrencyMinorUnit;
+use App\Services\Payments\HookOfASettledPayment;
+use App\Services\Payments\PaymentGatewayCatalog;
+use App\Services\Payments\SettlesAConfirmedPayment;
 use App\Traits\Processor;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\JsonResponse;
@@ -11,11 +17,24 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Routing\Redirector;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 
+/**
+ * Paymera is told a terminal and a figure, and never a currency: the terminal takes the figure in the currency it was set up for. So a payment in any other
+ * currency has to be stopped here, because nothing after this place could tell. Which one the terminal takes is known to the operator alone, who records
+ * it with the gateway's other settings; until then a payment goes on in any currency the platform offers Paymera for.
+ *
+ * Paymera's answer about a payment is known here to carry a status and a reference of its own (docs/integrations/paymera.md). It is asked about one payment
+ * by the id Paymera gave that payment, and a payment it says it accepted is settled at the figure it was created with. Nobody has shown this code whether the
+ * answer states that figure too: where it does, under the name it was asked for by, it has to be the same.
+ */
 class PaymeraController extends Controller
 {
     use Processor;
+
+    private const GATEWAY = 'paymera';
 
     private const TEST_BASE_URL = 'https://egate-t.paymera.cc';
     private const LIVE_BASE_URL = 'https://egate.paymera.cc';
@@ -23,6 +42,9 @@ class PaymeraController extends Controller
     private PaymentRequest $payment;
     private ?object $values = null;
     private string $baseUrl = self::TEST_BASE_URL;
+
+    /** Why this gateway cannot take a payment as it is set up, in words an operator can act on, or null when it can. */
+    private ?string $configurationGap = null;
 
     public function __construct(PaymentRequest $payment)
     {
@@ -39,7 +61,26 @@ class PaymeraController extends Controller
             $this->baseUrl = self::TEST_BASE_URL;
         }
 
+        $this->configurationGap = match (true) {
+            is_null($config) => 'no addon_settings row for key_name=paymera settings_type=payment_config',
+            !in_array($config->mode, ['live', 'test'], true) => 'mode is ' . var_export($config->mode, true) . ', expected "live" or "test"',
+            default => $this->gapIn(values: $this->values, column: $config->mode . '_values'),
+        };
+
         $this->payment = $payment;
+    }
+
+    /** Which of the settings a payment needs are missing from the set the gateway's own mode reads. */
+    private function gapIn(?object $values, string $column): ?string
+    {
+        if (!is_object($values)) {
+            return $column . ' is empty or not valid JSON';
+        }
+
+        $needed = $this->signsWithTheSecretKey() ? ['terminal_id', 'token'] : ['terminal_id', 'username', 'token'];
+        $missing = array_values(array_filter($needed, static fn (string $field): bool => empty($values->$field ?? null)));
+
+        return $missing === [] ? null : $column . ' has no ' . implode(', ', $missing);
     }
 
     /**
@@ -86,7 +127,11 @@ class PaymeraController extends Controller
         }
 
         if (!$this->isConfigured()) {
-            return $this->paymentFailed($data);
+            return $this->paymentFailed($data, 'gateway_not_configured: ' . $this->configurationGap);
+        }
+
+        if (!$this->takesTheCurrencyOf(payment: $data)) {
+            return $this->paymentFailed(data: $data, reason: 'the_terminal_does_not_take_this_currency', fireHook: false);
         }
 
         $callbackUrl = route(
@@ -100,9 +145,7 @@ class PaymeraController extends Controller
             'lang' => $this->lang(),
             'terminalId' => (string) $this->values->terminal_id,
 
-            'amount' => (int) round(
-                (float) $data->payment_amount
-            ),
+            'amount' => $this->figureOf(payment: $data),
 
             'callbackURL' => $callbackUrl,
             'triggerURL' => $callbackUrl,
@@ -111,20 +154,7 @@ class PaymeraController extends Controller
 
         try {
 
-            $response = Http::withHeaders([
-                    'username' => (string) $this->values->token,
-
-                    'Authorization' =>
-                        'Bearer ' . (string) $this->values->token,
-
-                    'X-Secret-Key' => 'super_secret_key_2026',
-
-                    'X-Platform' => 'deliverysyria',
-
-                    'Accept' => 'application/json',
-
-                    'Content-Type' => 'application/json',
-                ])
+            $response = Http::withHeaders($this->requestHeaders())
                 ->timeout(30)
                 ->post(
                     $this->baseUrl . '/api/create-payment',
@@ -133,7 +163,7 @@ class PaymeraController extends Controller
 
         } catch (\Throwable $e) {
 
-            return $this->paymentFailed($data);
+            return $this->paymentFailed($data, 'create_payment_unreachable: ' . class_basename($e));
         }
 
         $json = $response->json();
@@ -165,7 +195,7 @@ class PaymeraController extends Controller
             );
         }
 
-        return $this->paymentFailed($data);
+        return $this->paymentFailed($data, $this->refusal(call: 'create_payment', httpStatus: $response->status(), json: $json));
     }
 
     /**
@@ -174,18 +204,6 @@ class PaymeraController extends Controller
     public function callback(
         Request $request
     ): Redirector|RedirectResponse|Application {
-
-
-
-    file_put_contents(
-        storage_path('logs/paymera_callback_test.txt'),
-        date('Y-m-d H:i:s')
-        . "\nMETHOD: " . $request->method()
-        . "\nURL: " . $request->fullUrl()
-        . "\nDATA: " . json_encode($request->all())
-        . "\n\n",
-        FILE_APPEND
-    );
 
         $data = $this->payment::where([
             'id' => $request['payment_id'],
@@ -221,6 +239,7 @@ class PaymeraController extends Controller
 
             return $this->paymentFailed(
                 $data,
+                empty($paymeraId) ? 'no_paymera_payment_id' : 'gateway_not_configured: ' . $this->configurationGap,
                 false
             );
         }
@@ -230,24 +249,7 @@ class PaymeraController extends Controller
          */
         try {
 
-            $response = Http::withHeaders([
-                    'username' => (string) $this->values->token,
-
-                    'Authorization' =>
-                        'Bearer ' . (string) $this->values->token,
-
-                    'X-Secret-Key' =>
-                        'super_secret_key_2026',
-
-                    'X-Platform' =>
-                        'deliverysyria',
-
-                    'Accept' =>
-                        'application/json',
-
-                    'Content-Type' =>
-                        'application/json',
-                ])
+            $response = Http::withHeaders($this->requestHeaders())
                 ->timeout(30)
                 ->get(
                     $this->baseUrl
@@ -257,14 +259,8 @@ class PaymeraController extends Controller
 
         } catch (\Throwable $e) {
 
-            /*
-             * Temporary Paymera/network error:
-             * do not execute failure hook.
-             */
-            return $this->paymentFailed(
-                $data,
-                false
-            );
+            // Nothing was learned about the payment, so nothing is said of it: neither the failure hook nor a line that calls it failed.
+            return $this->payment_response($data, 'fail');
         }
 
         $json = $response->json();
@@ -276,6 +272,7 @@ class PaymeraController extends Controller
 
             return $this->paymentFailed(
                 $data,
+                $this->refusal(call: 'get_payment_status', httpStatus: $response->status(), json: $json),
                 false
             );
         }
@@ -288,85 +285,10 @@ class PaymeraController extends Controller
          */
         if ($status === 'A') {
 
-            $rrn =
-                $json['Data']['rrn'] ?? null;
-
-            /*
-             * Only one callback can change 0 -> 1.
-             * This prevents duplicate success_hook calls.
-             */
-            $affected = $this->payment::where([
-                    'id' => $data->id,
-                ])
-                ->where('is_paid', 0)
-                ->update([
-                    'payment_method' => 'paymera',
-                    'is_paid' => 1,
-                    'transaction_id' => $rrn,
-                ]);
-
-            $paid = $this->payment::where([
-                'id' => $data->id,
-            ])->first();
-
-            if (
-                $affected === 1
-                && $paid
-                && function_exists(
-                    $paid->success_hook
-                )
-            ) {
-
-
-
-
-
-          try {
-
-    file_put_contents(
-        storage_path('logs/paymera_hook_test.txt'),
-        "BEFORE HOOK\n"
-        . "payment_id: " . $paid->id . "\n"
-        . "is_paid: " . $paid->is_paid . "\n"
-        . "hook: " . $paid->success_hook . "\n"
-        . "additional_data: " . $paid->additional_data . "\n\n",
-        FILE_APPEND
-    );
-
-    call_user_func(
-        $paid->success_hook,
-        $paid
-    );
-
-    file_put_contents(
-        storage_path('logs/paymera_hook_test.txt'),
-        "HOOK COMPLETED SUCCESSFULLY\n\n",
-        FILE_APPEND
-    );
-
-} catch (\Throwable $e) {
-
-    file_put_contents(
-        storage_path('logs/paymera_hook_test.txt'),
-        "HOOK ERROR\n"
-        . "message: " . $e->getMessage() . "\n"
-        . "file: " . $e->getFile() . "\n"
-        . "line: " . $e->getLine() . "\n"
-        . "trace: " . $e->getTraceAsString() . "\n\n",
-        FILE_APPEND
-    );
-}
-
-
-
-
-
-
-            }
-
-            return $this->payment_response(
-                $paid,
-                'success'
+            return $this->concludeAnAcceptedPayment(
+                payment: $data,
+                reference: (string) (($json['Data']['rrn'] ?? '') ?: $paymeraId),
+                statedFigure: $json['Data']['amount'] ?? null,
             );
         }
 
@@ -388,6 +310,7 @@ class PaymeraController extends Controller
          */
         return $this->paymentFailed(
             $data,
+            $this->refusal(call: 'get_payment_status', httpStatus: $response->status(), json: $json, status: $status),
             in_array(
                 $status,
                 ['F', 'C'],
@@ -396,49 +319,156 @@ class PaymeraController extends Controller
         );
     }
 
+    /**
+     * A payment Paymera says it accepted.
+     *
+     * It is settled in the one place that writes a payment as paid: once for a payment, and once for a reference of Paymera's. A payment whose currency
+     * this terminal does not take was taken in another, at the same figure, and one at another figure is not what was asked for. Neither is settled as if it
+     * had been paid: it stays open, and the line says that Paymera has the money.
+     */
+    private function concludeAnAcceptedPayment(PaymentRequest $payment, string $reference, mixed $statedFigure): Redirector|RedirectResponse|Application
+    {
+        $isAnother = match (true) {
+            !$this->takesTheCurrencyOf(payment: $payment) => 'accepted, in a currency this terminal does not take',
+            $statedFigure !== null && (!is_numeric($statedFigure) || (float) $statedFigure !== (float) $this->figureOf(payment: $payment)) => 'accepted, at another figure',
+            default => null,
+        };
+        if ($isAnother !== null) {
+            Log::critical('gateway.outcome_not_known', [
+                'gateway' => self::GATEWAY,
+                'payment' => $payment->id,
+                'reference' => $reference,
+                'said' => $isAnother,
+                'says_taken' => true,
+            ]);
+
+            return $this->paymentFailed(data: $payment, reason: $isAnother, fireHook: false);
+        }
+
+        $settled = app(SettlesAConfirmedPayment::class)->settle(
+            gateway: self::GATEWAY,
+            paymentId: (string) $payment->id,
+            reference: $reference,
+            minorUnits: CurrencyMinorUnit::of(amount: $payment->payment_amount, currencyCode: $payment->currency_code),
+            currency: (string) $payment->currency_code,
+        );
+        if ($settled !== null) {
+            $this->runSuccessHook($settled);
+        }
+
+        return $this->payment_response($payment->refresh(), $payment->is_paid ? 'success' : 'fail');
+    }
+
+    /** The figure Paymera is asked for: whole units of the terminal's currency, which is the only kind it is told. */
+    private function figureOf(PaymentRequest $payment): int
+    {
+        return (int) round((float) $payment->payment_amount);
+    }
+
+    /** Whether this terminal takes the currency of the payment: one the platform offers Paymera for, and the recorded one where one is. */
+    private function takesTheCurrencyOf(PaymentRequest $payment): bool
+    {
+        return app(PaymentGatewayCatalog::class)->declaresCurrency(gateway: self::GATEWAY, currencyCode: (string) $payment->currency_code);
+    }
+
+    /**
+     * A failing hook must not undo a payment Paymera has accepted, so it is logged and the response still succeeds.
+     * The log carries the payment id, the exception class and where it was thrown, never the message or the payload.
+     */
+    private function runSuccessHook(PaymentRequest $paymentRequest): void
+    {
+        try {
+            app(HookOfASettledPayment::class)->run(payment: $paymentRequest);
+        } catch (\Throwable $error) {
+            Log::error('Paymera success hook failed', [
+                'payment_id' => $paymentRequest->id,
+                'exception' => $error::class,
+                'file' => $error->getFile(),
+                'line' => $error->getLine(),
+            ]);
+        }
+    }
+
+    /**
+     * Paymera has two ways of knowing a shop. One is given a secret key, which the owner writes on the gateway's settings or the server keeps as PAYMERA_SECRET_KEY, and which is never written in source; the other is given
+     * a user name with its token, and has no such key. Which of them this shop is, is told by the key being there.
+     *
+     * @return array<string, string>
+     */
+    private function requestHeaders(): array
+    {
+        $common = ['Accept' => 'application/json', 'Content-Type' => 'application/json'];
+
+        if (!$this->signsWithTheSecretKey()) {
+            return $common + ['Authorization' => 'Basic ' . base64_encode($this->values->username . ':' . $this->values->token)];
+        }
+
+        return $common + [
+            'username' => (string) $this->values->token,
+            'Authorization' => 'Bearer ' . $this->values->token,
+            'X-Secret-Key' => $this->secretKey(),
+            'X-Platform' => 'deliverysyria',
+        ];
+    }
+
+    private function signsWithTheSecretKey(): bool
+    {
+        return $this->secretKey() !== '';
+    }
+
+    /** The one written in the panel, for the mode the gateway is in; the server's own where none is. */
+    private function secretKey(): string
+    {
+        $written = trim((string) ($this->values->secret_key ?? ''));
+
+        return $written !== '' ? $written : (string) config('services.paymera.secret_key');
+    }
+
     private function isConfigured(): bool
     {
-        return $this->values
-            && !empty(
-                $this->values->terminal_id
-            )
-            && !empty(
-                $this->values->token
-            );
+        return $this->configurationGap === null;
     }
 
     private function lang(): string
     {
-        return in_array(
-            app()->getLocale(),
-            ['ar', 'sy'],
-            true
-        )
-            ? 'ar'
-            : 'en';
+        return LanguageOfAFolder::isArabic(app()->getLocale()) ? 'ar' : 'en';
     }
 
-    private function paymentFailed(
-        PaymentRequest $data,
-        bool $fireHook = true
-    ): Redirector|RedirectResponse|Application {
+    /** What Paymera answered, in the few words a line of the log can keep. */
+    private function refusal(string $call, int $httpStatus, mixed $json, ?string $status = null): string
+    {
+        $parts = [$call, 'http=' . $httpStatus];
 
-        if (
-            $fireHook
-            && function_exists(
-                $data->failure_hook
-            )
-        ) {
-
-            call_user_func(
-                $data->failure_hook,
-                $data
-            );
+        if ($status !== null) {
+            $parts[] = 'status=' . $status;
         }
 
-        return $this->payment_response(
-            $data,
-            'fail'
-        );
+        if (is_array($json)) {
+            $parts[] = 'code=' . (is_scalar($json['ErrorCode'] ?? null) ? $json['ErrorCode'] : '?');
+
+            if (!empty($json['Message']) && is_scalar($json['Message'])) {
+                $parts[] = 'msg=' . $json['Message'];
+            }
+        }
+
+        return implode(' ', $parts);
+    }
+
+    /** The customer is told the payment failed; the reason goes to the log and to the failure hook, without anything secret in it. */
+    private function paymentFailed(PaymentRequest $data, string $reason, bool $fireHook = true): Redirector|RedirectResponse|Application
+    {
+        $reason = Str::limit(app(Redactor::class)->text($reason), 180, '');
+
+        Log::warning('Paymera payment failed', ['payment_id' => $data->id, 'reason' => $reason, 'hook_fired' => $fireHook]);
+
+        // On the model in hand and never saved: the hook records which gateway refused and why, and the stored payment stays as it was.
+        $data->failure_reason = $reason;
+        $data->payment_method = self::GATEWAY;
+
+        if ($fireHook && function_exists($data->failure_hook)) {
+            call_user_func($data->failure_hook, $data);
+        }
+
+        return $this->payment_response($data, 'fail');
     }
 }

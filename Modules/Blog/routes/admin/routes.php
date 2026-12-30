@@ -20,7 +20,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin']],
                 Route::post('add', 'add')->name('add');
                 Route::post('category-info', 'getCategoryInfo')->name('info');
                 Route::post('update', 'update')->name('update');
-                Route::get('status', 'updateStatus')->name('status-update');
+                Route::post('status', 'updateStatus')->name('status-update');
                 Route::delete('delete', 'deleteCategory')->name('delete');
                 Route::post('search', 'search')->name('search');
                 Route::get('get-list', 'getList')->name('get-list');
@@ -37,8 +37,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin']],
             Route::post('status-update', 'updateStatus')->name('status-update');
             Route::post('blog-status-update'. '/{id}', 'updateBlogStatus')->name('blog-status-update');
             Route::get('draft-edit' . '/{id}', 'draftEdit')->name('draft-edit');
+            Route::get('draft-preview' . '/{id}', 'draftPreview')->name('draft-preview');
             Route::post('delete', 'delete')->name('delete');
-            Route::post('section-view', 'sectionView')->name('section-view');
         });
 
         Route::controller(BlogDownloadAppController::class)->group(function () {

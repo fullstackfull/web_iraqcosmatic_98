@@ -3,8 +3,13 @@
 namespace App\Http\Controllers\Payment_Methods;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\ScopeGatewaySettingsToStaffCountries;
 use App\Models\MtnCashTerminal;
+use App\Services\Payments\ConcludesAGatewayReturn;
+use App\Services\Payments\CurrencyMinorUnit;
+use App\Services\Payments\GatewayTransactionState;
 use App\Traits\Processor;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -19,11 +24,17 @@ class MtnCashPaymentController extends Controller
 {
     use Processor;
 
+    /** The key the shop stores MTN Cash's settings and its payments under. */
+    private const GATEWAY = 'mtn_cash';
+
+    /** The only money MTN Cash takes. */
+    private const CURRENCY = 'SYP';
+
     private array $configValues = [];
 
 public function __construct()
 {
-    $config = $this->payment_config('mtn_cash', 'payment_config');
+    $config = $this->payment_config(self::GATEWAY, 'payment_config');
 
     if (!is_null($config)) {
 
@@ -37,6 +48,13 @@ public function __construct()
             $this->configValues = json_decode($values, true) ?? [];
         }
     }
+
+    // D2-08: the five ADMINISTRATIVE actions only -- the terminal keys, the activation and the connection tests. A gateway's credentials
+    // are one row for the whole installation, so an employee the country scopes restrict is answered like for a page that does not exist.
+    // The customer-facing and point-of-sale actions of this controller are somebody paying and are deliberately not listed. Inert while
+    // `gcc.staff.gateway_settings.scoped` is off.
+    $this->middleware(ScopeGatewaySettingsToStaffCountries::class)
+        ->only(['generateKeys', 'activationPrecheck', 'activate', 'authTest', 'importOriginalKeys']);
 }
 
 public function payment(Request $request)
@@ -50,7 +68,7 @@ public function payment(Request $request)
     }
 
     $payment = PaymentRequest::where('id', $request->payment_id)
-        ->where('payment_method', 'mtn_cash')
+        ->where('payment_method', self::GATEWAY)
         ->first();
 
     if (!$payment) {
@@ -61,12 +79,12 @@ public function payment(Request $request)
         return $this->payment_response($payment, 'success');
     }
 
-    if (strtoupper((string) $payment->currency_code) !== 'SYP') {
+    if (strtoupper((string) $payment->currency_code) !== self::CURRENCY) {
         return response()->view(
             'payment-methods.mtn-cash.payment',
             [
                 'payment' => $payment,
-                'fatalError' => 'MTN Cash currently supports SYP payments only.',
+                'fatalError' => translate('mtn_cash_takes_only_syrian_pounds'),
             ],
             422
         );
@@ -79,7 +97,7 @@ public function payment(Request $request)
             'payment-methods.mtn-cash.payment',
             [
                 'payment' => $payment,
-                'fatalError' => 'MTN Cash terminal is not ready.',
+                'fatalError' => translate('mtn_cash_cannot_be_used_right_now'),
             ],
             422
         );
@@ -107,7 +125,7 @@ public function initiate(Request $request)
     }
 
     $payment = PaymentRequest::where('id', $request->payment_id)
-        ->where('payment_method', 'mtn_cash')
+        ->where('payment_method', self::GATEWAY)
         ->first();
 
     if (!$payment) {
@@ -120,12 +138,12 @@ public function initiate(Request $request)
     if ((int) $payment->is_paid === 1) {
         return response()->json([
             'status' => true,
-            'message' => 'تم دفع هذه العملية مسبقاً.',
+            'message' => 'تم دفع هذه العملية مسبقًا.',
             'redirect_url' => $this->getPaymentRedirectUrl($payment, 'success'),
         ]);
     }
 
-    if (strtoupper((string) $payment->currency_code) !== 'SYP') {
+    if (strtoupper((string) $payment->currency_code) !== self::CURRENCY) {
         return response()->json([
             'status' => false,
             'message' => 'MTN Cash يدعم الدفع بالليرة السورية فقط.',
@@ -146,7 +164,7 @@ public function initiate(Request $request)
     if (!$terminal) {
         return response()->json([
             'status' => false,
-            'message' => 'بوابة MTN Cash غير جاهزة حالياً.',
+            'message' => 'بوابة MTN Cash غير جاهزة حاليًا.',
         ], 503);
     }
 
@@ -191,19 +209,7 @@ public function initiate(Request $request)
      */
     if ($transaction->status === 'created') {
 
-        $fractional = (int) data_get(
-            $terminal->terminal_settings,
-            'Currency.Fractional',
-            100
-        );
-
-        if ($fractional <= 0) {
-            $fractional = 100;
-        }
-
-        $amountInMinimumUnits = (int) round(
-            ((float) $payment->payment_amount) * $fractional
-        );
+        $amountInMinimumUnits = $this->figureInMinimumUnits(payment: $payment);
 
         if ($amountInMinimumUnits <= 0) {
             return response()->json([
@@ -396,7 +402,7 @@ public function confirm(Request $request)
     }
 
     $payment = PaymentRequest::where('id', $request->payment_id)
-        ->where('payment_method', 'mtn_cash')
+        ->where('payment_method', self::GATEWAY)
         ->first();
 
     if (!$payment) {
@@ -409,7 +415,7 @@ public function confirm(Request $request)
     if ((int) $payment->is_paid === 1) {
         return response()->json([
             'status' => true,
-            'message' => 'تم الدفع مسبقاً.',
+            'message' => 'تم الدفع مسبقًا.',
             'redirect_url' => $this->getPaymentRedirectUrl(
                 $payment,
                 'success'
@@ -430,7 +436,7 @@ public function confirm(Request $request)
     ) {
         return response()->json([
             'status' => false,
-            'message' => 'يجب إرسال رمز التحقق أولاً.',
+            'message' => 'يجب إرسال رمز التحقق أولًا.',
         ], 422);
     }
 
@@ -538,10 +544,7 @@ public function confirm(Request $request)
             'mtn_response' => $confirmData,
         ]);
 
-        return response()->json([
-            'status' => false,
-            'message' => 'تم إرسال التأكيد ولكن تعذر التحقق النهائي من MTN. لم يتم تسجيل الطلب كمدفوع بعد.',
-        ], 503);
+        return $this->notVerifiedYet();
     }
 
     $invoiceData = $invoiceCheck['data'];
@@ -655,16 +658,17 @@ private function normalizePhone(string $phone): ?string
 }
 
 
+/** Fourteen digits no invoice of this shop has, such as 26082915301245: MTN answers a second one by the state of the first. */
 private function generateInvoiceNumber(): int
 {
-    /*
-     * 14 digit numeric invoice.
-     * مثال: 26082915301245
-     */
-    return (int) (
-        now()->format('ymdHis')
-        . random_int(10, 99)
-    );
+    do {
+        $invoice = (int) (
+            now()->format('ymdHis')
+            . random_int(10, 99)
+        );
+    } while (MtnCashTransaction::where('invoice', $invoice)->exists());
+
+    return $invoice;
 }
 
 
@@ -858,6 +862,10 @@ private function getInvoiceFromMtn(int $invoice): array
     ];
 }
 
+/**
+ * An invoice MTN says was paid. What follows from it is decided where every asked gateway's return is decided ({@see ConcludesAGatewayReturn}): it settles
+ * this payment and no other, once, and once for one transaction of MTN's.
+ */
 private function finishSuccessfulPayment(
     PaymentRequest $payment,
     MtnCashTransaction $transaction,
@@ -873,67 +881,16 @@ private function finishSuccessfulPayment(
         ], 422);
     }
 
-    $mtnTransactionNumber =
-        $invoiceData['Transaction']
-        ?? $transaction->transaction_number
-        ?? ('MTN-' . $transaction->invoice);
+    $state = $this->stateOf(payment: $payment, transaction: $transaction, invoiceData: $invoiceData);
 
-    /*
-     * lockForUpdate يمنع تشغيل success_hook مرتين
-     * إذا وصل confirm مرتين بنفس اللحظة.
-     */
-    $shouldRunSuccessHook = false;
+    $transaction->update([
+        'transaction_number' => $state->reference,
+        'status' => $state->isPaid() ? 'paid' : 'verification_pending',
+        'mtn_response' => $invoiceData,
+    ]);
 
-    DB::transaction(function () use (
-        $payment,
-        $transaction,
-        $invoiceData,
-        $mtnTransactionNumber,
-        &$shouldRunSuccessHook
-    ) {
-
-        $lockedPayment = PaymentRequest::where(
-            'id',
-            $payment->id
-        )
-            ->lockForUpdate()
-            ->first();
-
-        if (!$lockedPayment) {
-            throw new \RuntimeException(
-                'Payment request disappeared.'
-            );
-        }
-
-        if ((int) $lockedPayment->is_paid !== 1) {
-
-            $lockedPayment->update([
-                'payment_method' => 'mtn_cash',
-                'is_paid' => 1,
-                'transaction_id' => (string) $mtnTransactionNumber,
-            ]);
-
-            $shouldRunSuccessHook = true;
-        }
-
-        $transaction->update([
-            'transaction_number' => (string) $mtnTransactionNumber,
-            'status' => 'paid',
-            'mtn_response' => $invoiceData,
-        ]);
-    });
-
-    $payment->refresh();
-
-    if (
-        $shouldRunSuccessHook &&
-        isset($payment->success_hook) &&
-        function_exists($payment->success_hook)
-    ) {
-        call_user_func(
-            $payment->success_hook,
-            $payment
-        );
+    if (app(ConcludesAGatewayReturn::class)->pageFor(gateway: self::GATEWAY, payment: $payment, state: $state) !== ConcludesAGatewayReturn::SUCCESS) {
+        return $this->notVerifiedYet();
     }
 
     return response()->json([
@@ -944,6 +901,51 @@ private function finishSuccessfulPayment(
             'success'
         ),
     ]);
+}
+
+/**
+ * What a paid invoice says of this payment.
+ *
+ * MTN is asked about the number this server gave the invoice, which it asked for at the payment's own figure. Where the answer states a number or a figure
+ * of its own, that one has to be the same. What the answer leaves out is held by the number that was asked about.
+ */
+private function stateOf(PaymentRequest $payment, MtnCashTransaction $transaction, array $invoiceData): GatewayTransactionState
+{
+    $reference = (string) (($invoiceData['Transaction'] ?? '') ?: $transaction->transaction_number ?: 'MTN-' . $transaction->invoice);
+    $isAboutAnother = match (true) {
+        (string) ($invoiceData['Invoice'] ?? $transaction->invoice) !== (string) $transaction->invoice => 'paid, for another invoice',
+        !$this->isTheFigureOf(payment: $payment, stated: $invoiceData['Amount'] ?? null) => 'paid, at another figure',
+        default => null,
+    };
+
+    return $isAboutAnother !== null
+        ? GatewayTransactionState::unknown(reference: $reference, said: $isAboutAnother, saysTaken: true)
+        : GatewayTransactionState::paid(
+            reference: $reference,
+            minorUnits: CurrencyMinorUnit::of(amount: $payment->payment_amount, currencyCode: $payment->currency_code),
+            currency: self::CURRENCY,
+        );
+}
+
+private function isTheFigureOf(PaymentRequest $payment, mixed $stated): bool
+{
+    return $stated === null || (is_numeric($stated) && (int) round((float) $stated) === $this->figureInMinimumUnits(payment: $payment));
+}
+
+/** The payment's figure in the unit this terminal counts in, which is what MTN is asked for and what its answer is compared with. */
+private function figureInMinimumUnits(PaymentRequest $payment): int
+{
+    $fractional = (int) data_get($this->getReadyTerminal()?->terminal_settings, 'Currency.Fractional', 100);
+
+    return (int) round(((float) $payment->payment_amount) * ($fractional > 0 ? $fractional : 100));
+}
+
+private function notVerifiedYet(): JsonResponse
+{
+    return response()->json([
+        'status' => false,
+        'message' => 'تم إرسال التأكيد ولكن تعذر التحقق النهائي من MTN. لم يتم تسجيل الطلب كمدفوع بعد.',
+    ], 503);
 }
 
 
@@ -982,13 +984,13 @@ private function mtnErrorMessage(array $data): string
             'طرفية MTN Cash محظورة. يرجى التواصل مع MTN.',
 
         403 =>
-            'محفظة العميل محظورة مؤقتاً.',
+            'محفظة العميل محظورة مؤقتًا.',
 
         404 =>
             'رقم الهاتف غير مرتبط بمحفظة MTN Cash صالحة.',
 
         409 =>
-            'تم دفع هذه الفاتورة مسبقاً.',
+            'تم دفع هذه الفاتورة مسبقًا.',
 
         603 =>
             'فاتورة MTN Cash مغلقة.',
@@ -1015,24 +1017,6 @@ private function mtnErrorMessage(array $data): string
 
 
 
-
-
-
-public function checkInvoice(Request $request)
-{
-    $invoice = (int) $request->query('invoice');
-
-    if (!$invoice) {
-        return response()->json([
-            'status' => false,
-            'message' => 'Invoice is required.',
-        ], 422);
-    }
-
-    return response()->json(
-        $this->getInvoiceFromMtn($invoice)
-    );
-}
 
 
 
@@ -1134,10 +1118,11 @@ public function activate()
             ->post($apiUrl);
 
     } catch (\Throwable $e) {
+        report($e);
+
         return response()->json([
             'status' => false,
             'message' => 'Unable to connect to MTN.',
-            'error' => $e->getMessage(),
         ], 500);
     }
 
@@ -1248,10 +1233,11 @@ public function authTest()
             ->post($apiUrl);
 
     } catch (\Throwable $e) {
+        report($e);
+
         return response()->json([
             'status' => false,
             'message' => 'Connection to MTN failed.',
-            'error' => $e->getMessage(),
         ], 500);
     }
 
@@ -1259,6 +1245,12 @@ public function authTest()
         'http_status' => $response->status(),
         'mtn_response' => $response->json() ?? $response->body(),
     ]);
+}
+
+/** Whether the two key files this import reads were put on the server, which is the only time its button is worth drawing. */
+public static function originalKeyFilesAreThere(): bool
+{
+    return file_exists(storage_path('app/mtn/private.pem')) && file_exists(storage_path('app/mtn/public.pem'));
 }
 
 public function importOriginalKeys()
@@ -1275,7 +1267,7 @@ public function importOriginalKeys()
     $privateKeyPath = storage_path('app/mtn/private.pem');
     $publicKeyPath = storage_path('app/mtn/public.pem');
 
-    if (!file_exists($privateKeyPath) || !file_exists($publicKeyPath)) {
+    if (!self::originalKeyFilesAreThere()) {
         return response()->json([
             'status' => false,
             'message' => 'Key files not found.',

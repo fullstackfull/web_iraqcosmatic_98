@@ -328,7 +328,7 @@
                         </li>
                         <li class="nav-item">
                             <a class="nav-link {{ Request::is('admin/products/stock-limit-list/in_house') ? 'active' : '' }}"
-                               href="{{ route('admin.products.stock-limit-list', ['in_house']) }}" title="{{ translate('Limited_stock') }}">
+                               href="{{ route('admin.products.stock-limit-list', ['in_house']) }}" title="{{ translate('Limited_Stock') }}">
                                 <span class="text-truncate">{{ translate('Limited_Stock') }}</span>
                             </a>
                         </li>
@@ -458,6 +458,14 @@
                                 <span class="text-truncate">{{ translate('coupon') }}</span>
                             </a>
                         </li>
+                        @if (\App\Services\DiscountShares\DiscountAgreements::areKept())
+                            <li>
+                                <a class="nav-link {{ Request::is('admin/coupon/agreements') ? 'active' : '' }}"
+                                   href="{{ route('admin.coupon.agreements') }}" title="{{ translate('agreements_of_the_shops') }}">
+                                    <span class="text-truncate">{{ translate('agreements_of_the_shops') }}</span>
+                                </a>
+                            </li>
+                        @endif
                         <li>
                             <a class="nav-link {{ (Request::is('admin/deal/flash') || Request::is('admin/deal/flash-add') || (Request::is('admin/deal/update*'))) ? 'active' : '' }}"
                                href="{{ route('admin.deal.flash') }}" title="{{ translate('flash_Deals') }}">
@@ -1106,7 +1114,7 @@
                         <li class="nav-item px-3 py-2 fw-semibold text-dark bg-section2 aside-mini-show-element">{{ translate('pages_&_Media') }}</li>
                         <li class="nav-item">
                             <a class="nav-link {{(
-                            Request::is('admin/pages-and-media/list') ||
+                            Request::is('admin/pages-and-media/list', 'admin/pages-and-media/add', 'admin/pages-and-media/update') ||
                             Request::is('admin/pages-and-media/page*') ||
                             Request::is('admin/pages-and-media/privacy-policy') ||
                             Request::is('admin/pages-and-media/about-us') ||
@@ -1192,20 +1200,20 @@
                 <li>
                     <a class="nav-link {{ Request::is('admin/system-setup/email-templates/*') ? 'active' : '' }}"
                        href="{{ route('admin.system-setup.email-templates.view', ['admin', EmailTemplateKey::ADMIN_EMAIL_LIST[0]]) }}"
-                       title="{{ translate('Email_Template') }}">
+                       title="{{ translate('letters_of_the_shop') }}">
                         <i class="fi fi-sr-template"></i>
                         <span class="aside-mini-hidden-element text-truncate flex-grow-1">
-                            {{ translate('Email_Template') }}
+                            {{ translate('letters_of_the_shop') }}
                         </span>
                     </a>
                 </li>
 
                 <li>
                     <a class="nav-link {{ Request::is('admin/system-setup/file-manager*') ? 'active' : '' }}"
-                       href="{{ route('admin.system-setup.file-manager.index') }}" title="{{ translate('Gallery') }}">
+                       href="{{ route('admin.system-setup.file-manager.index') }}" title="{{ translate('file_manager') }}">
                         <i class="fi fi-sr-copy-image"></i>
                         <span class="aside-mini-hidden-element text-truncate flex-grow-1">
-                            {{ translate('Gallery') }}
+                            {{ translate('file_manager') }}
                         </span>
                     </a>
                 </li>
@@ -1387,7 +1395,7 @@
         </a>
 
         <button type="button" class="bg-transparent p-0 text-white border-0" data-bs-dismiss="offcanvas"
-                aria-label="Close">
+                aria-label="{{ translate('Close') }}">
             <i class="fi fi-rr-cross"></i>
         </button>
     </div>

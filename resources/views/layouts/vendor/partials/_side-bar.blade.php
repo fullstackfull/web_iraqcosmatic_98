@@ -14,7 +14,7 @@ $shop = Shop::where(['seller_id' => auth('seller')->id()])->first();
         class="js-navbar-vertical-aside navbar navbar-vertical-aside navbar-vertical navbar-vertical-fixed navbar-expand-xl navbar-bordered">
         <div class="navbar-vertical-container">
             <div class="navbar-brand-wrapper justify-content-between side-logo dashboard-navbar-side-logo-wrapper">
-                <a class="navbar-brand" href="{{ route('vendor.dashboard.index') }}" aria-label="Front">
+                <a class="navbar-brand" href="{{ route('vendor.dashboard.index') }}" aria-label="{{ translate('Front') }}">
                     @if (isset($shop))
                         <img class="navbar-brand-logo-mini for-seller-logo"
                             src="{{ getStorageImages(path: $shop->image_full_url, type: 'backend-logo') }}"
@@ -452,6 +452,15 @@ $shop = Shop::where(['seller_id' => auth('seller')->id()])->first();
                             </a>
                         </li>
 
+                        @if (\App\Services\DiscountShares\DiscountAgreements::areKept())
+                            <li class="navbar-vertical-aside-has-menu {{ Request::is('vendor/platform-offers*') ? 'active' : '' }}">
+                                <a class="nav-link" href="{{ route('vendor.platform-offers.index') }}" title="{{ translate('offers_of_the_platform') }}">
+                                    <i class="tio-users-switch nav-icon"></i>
+                                    <span class="navbar-vertical-aside-mini-mode-hidden-elements text-truncate">{{ translate('offers_of_the_platform') }}</span>
+                                </a>
+                            </li>
+                        @endif
+
                         <li
                             class="navbar-vertical-aside-has-menu {{ Request::is('vendor/clearance-sale*') ? 'active' : '' }}">
                             <a class="nav-link" href="{{ route('vendor.clearance-sale.index') }}"
@@ -515,6 +524,16 @@ $shop = Shop::where(['seller_id' => auth('seller')->id()])->first();
                                 <i class="tio-chart-bar-1 nav-icon"></i>
                                 <span class="navbar-vertical-aside-mini-mode-hidden-elements text-truncate">
                                     {{ translate('order_Report') }}
+                                </span>
+                            </a>
+                        </li>
+                        <li class="navbar-vertical-aside-has-menu {{ Request::is('vendor/analytics') ? 'active' : '' }}">
+                            <a class="js-navbar-vertical-aside-menu-link nav-link text-capitalize"
+                                href="{{ route('vendor.analytics.index') }}"
+                                title="{{ translate('my_analytics') }}">
+                                <i class="tio-chart-line-up nav-icon"></i>
+                                <span class="navbar-vertical-aside-mini-mode-hidden-elements text-truncate">
+                                    {{ translate('my_analytics') }}
                                 </span>
                             </a>
                         </li>
@@ -612,7 +631,7 @@ $shop = Shop::where(['seller_id' => auth('seller')->id()])->first();
                                     </a>
                                 </li>
                                 <li
-                                    class="nav-item {{ Request::is('vendor/delivery-man/list') || Request::is('vendor/delivery-man/update') || Request::is('vendor/delivery-man/rating/*') || Request::is('vendor/delivery-man/wallet*') ? 'active' : '' }}">
+                                    class="nav-item {{ Request::is('vendor/delivery-man/list') || Request::is('vendor/delivery-man/update/*') || Request::is('vendor/delivery-man/rating/*') || Request::is('vendor/delivery-man/wallet*') ? 'active' : '' }}">
                                     <a class="nav-link" href="{{ route('vendor.delivery-man.list') }}">
                                         <span class="tio-circle nav-indicator-icon"></span>
                                         <span class="text-truncate">{{ translate('list') }}</span>
