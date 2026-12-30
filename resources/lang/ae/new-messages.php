@@ -19274,7 +19274,7 @@ return [
 	'Your_Order_Has_been_placed_successfully,_and_your_account_has_been_created_using_your_information' => 'تم استلام طلبك بنجاح، وأُنشئ حسابك بالبيانات التي أدخلتها.',
 	'aura_signature_glass' => 'آي آر كيو كوزمتكس سيغنتشر غلاس',
 	'aura_pure_ivory' => 'آي آر كيو كوزمتكس الصفاء',
-	'aura_forest' => 'آي آر كيو كوزمتكس المساء',
+	'aura_forest' => 'آي آر كيو كوزمتكس في المساء',
 	'aura_soft_beauty' => 'آي آر كيو كوزمتكس النعومة',
 	'aura_celebration' => 'آي آر كيو كوزمتكس الاحتفال',
 	'aura_classic' => 'آي آر كيو كوزمتكس الكلاسيكي',
@@ -30745,4 +30745,5 @@ return [
 	'digital_payment_lets_customers_pay_online_by_card_by_wallet_or_through_their_bank_when_they_place_the_order' => 'يتيح الدفع الإلكتروني للعملاء الدفع عبر الإنترنت بالبطاقة أو بالمحفظة أو عن طريق البنك عند تأكيد الطلب.',
 	'trendyol_storefront_TR' => 'تركيا',
 	'this_item_cannot_be_returned_here_so_ask_the_shop' => 'لا يمكن طلب إرجاع هذا المنتج من هنا، فتواصل مع المتجر',
+	'this_order_has_not_been_paid_so_there_is_nothing_to_refund' => 'لم يُدفع ثمن هذا الطلب بعد، فلا يوجد مبلغ لاسترداده',
 ];
