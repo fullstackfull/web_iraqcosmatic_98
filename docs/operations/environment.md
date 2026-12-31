@@ -737,7 +737,3 @@ A name without a mark has no line in `.env.example`: the shop runs without it.
 ## `bootstrap/app.php`
 
 - `DOMAIN_POINTED_DIRECTORY`
-
-## `bootstrap/backup/app.php`
-
-- `DOMAIN_POINTED_DIRECTORY`
