@@ -279,6 +279,7 @@ class OnePageSaysHowEveryFeatureStandsTest extends ProfilesOfTheWholeShopTestCas
     /** Off for every shop that says nothing, on for one that came with it, and the owner has the last word. */
     public function test_buying_on_one_page_follows_the_profile_of_the_shop_until_the_owner_decides(): void
     {
+        config(['home.features' => []]);
         $this->assertFalse($this->told()['features'][ShippedFeatures::ORDER_ON_ONE_PAGE]);
 
         config(['home.features' => [ShippedFeatures::ORDER_ON_ONE_PAGE]]);
